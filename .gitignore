@@ -42,3 +42,8 @@ next-env.d.ts
 
 /app/generated/prisma
 package-lock.json
+# local sqlite database (never commit; keeps dev data out of production)
+prisma/*.db
+prisma/*.db-journal
+prisma/*.db-wal
+prisma/*.db-shm

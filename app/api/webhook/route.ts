@@ -10,8 +10,42 @@ export async function POST(request: NextRequest) {
   return handleWebhook(request, 'POST')
 }
 
+// `request.url` carries the origin the server was reached on (localhost:PORT
+// behind a reverse proxy), which is not the URL callers actually post to.
+// Prefer the configured public base, then proxy headers, then the raw URL.
+function publicWebhookUrl(request: NextRequest) {
+  const url = new URL(request.url)
+  const pathAndQuery = `${url.pathname}${url.search}`
+  const base = process.env.WEBHOOK_PUBLIC_URL || process.env.NEXTAUTH_URL
+
+  if (base) {
+    try {
+      // Resolving against the base replaces protocol, host and port together;
+      // assigning `url.host` would keep the internal port when the base has none.
+      return new URL(pathAndQuery, base).toString()
+    } catch {
+      // Malformed base: fall through to the header-derived origin.
+    }
+  }
+
+  const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0].trim()
+  const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0].trim()
+    || request.headers.get('host')
+
+  if (forwardedHost) {
+    const proto = forwardedProto || url.protocol.replace(':', '')
+    try {
+      return new URL(pathAndQuery, `${proto}://${forwardedHost}`).toString()
+    } catch {
+      // Unusable header values: fall back to the raw request URL.
+    }
+  }
+
+  return url.toString()
+}
+
 async function handleWebhook(request: NextRequest, method: string) {
-  const url = request.url
+  const url = publicWebhookUrl(request)
   const headers = Object.fromEntries(request.headers.entries())
   const body = method === 'POST' ? await request.text() : null
 
