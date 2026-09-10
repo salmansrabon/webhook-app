@@ -147,7 +147,18 @@ export default function Dashboard() {
     const eventSource = new EventSource('/api/events')
     eventSourceRef.current = eventSource
 
+    const stopPolling = () => {
+      if (pollIntervalRef.current) {
+        clearInterval(pollIntervalRef.current)
+        pollIntervalRef.current = null
+      }
+    }
+
+    // EventSource reconnects on its own, so drop the fallback once it is back.
+    eventSource.onopen = stopPolling
+
     eventSource.onmessage = (event) => {
+      stopPolling()
       const data = JSON.parse(event.data)
       if (data.type === 'new_request') {
         refreshLatest()
@@ -156,7 +167,7 @@ export default function Dashboard() {
 
     eventSource.onerror = () => {
       console.error('EventSource error')
-      // Fall back to polling; the interval is cleared on unmount.
+      // Fall back to polling; a single interval, cleared on reconnect or unmount.
       if (!pollIntervalRef.current) {
         pollIntervalRef.current = setInterval(refreshLatest, 2000)
       }
@@ -165,10 +176,7 @@ export default function Dashboard() {
     return () => {
       eventSource.close()
       eventSourceRef.current = null
-      if (pollIntervalRef.current) {
-        clearInterval(pollIntervalRef.current)
-        pollIntervalRef.current = null
-      }
+      stopPolling()
     }
   }, [refreshLatest])
 
