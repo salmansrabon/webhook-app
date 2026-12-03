@@ -7,6 +7,15 @@ description: Use when reviewing a pull request against this webhook-app repo (Ne
 
 Repo-specific checklist. Read `CLAUDE.md` at repo root first for full architecture context; this skill lists the failure modes worth flagging on a diff.
 
+## Process
+
+Always review the actual diff against `main`, not just the changed files in isolation — a file viewed alone hides whether a check was removed, weakened, or already existed before this PR.
+
+- `gh pr diff <PR_NUMBER>` (preferred — matches GitHub's view of the PR), or
+- `git diff main...HEAD` if working from a local checkout
+
+Read surrounding unchanged lines too: a line that looks fine alone can still disable a guard a few lines above it.
+
 ## Checklist
 
 1. **Prisma access** — any new `new PrismaClient()` is a bug. Must import the singleton from `lib/prisma.ts`. Flag as correctness/bug.
@@ -24,6 +33,16 @@ Repo-specific checklist. Read `CLAUDE.md` at repo root first for full architectu
 7. **No test suite** — there is no test framework configured. Don't request "add a unit test" as a blocking ask; instead ask for a manual verification note (commands run, screenshot, or curl output) when the change affects request handling or the dashboard.
 
 8. **README drift** — `README.md` is known stale (wrong port, a removed `x-webhook-secret` header check, a garbled intro section). If a PR touches `README.md`, check whether it's fixing or further entrenching that drift; if a PR changes the webhook route's public contract or auth behavior and doesn't touch the README, flag the doc as now further out of sync.
+
+9. **OWASP Top 10 pass** — on every diff, check each of these against what actually changed, not generically:
+   - **Broken access control** — see item 3; also check any new/changed route for missing ownership checks (e.g. does a DELETE by id verify the caller should be able to delete *that* row, once auth exists).
+   - **Injection** — Prisma's query builder parameterizes by default; flag any raw SQL (`$queryRaw`/`$executeRaw`) built with string concatenation/template interpolation of request input.
+   - **Cryptographic failures / secrets** — flag any secret, token, or credential hardcoded in source, logged, or returned in an API response body; flag any new env var that should hold a secret but isn't read through `process.env` server-side only.
+   - **XSS** — flag `dangerouslySetInnerHTML`, raw HTML string injection, or rendering unsanitized webhook-captured `body`/`headers` content as HTML instead of text.
+   - **Insecure deserialization / unsafe JSON handling** — flag `JSON.parse` on attacker-controlled input without a try/catch (webhook bodies are attacker-controlled by design — an unhandled parse failure shouldn't 500 the route).
+   - **Security misconfiguration** — flag overly permissive CORS headers, verbose stack traces returned to clients, or debug/test code paths left enabled.
+   - **SSRF** — flag any new outbound `fetch`/HTTP call built from user-supplied URL/host input (this app already echoes webhook data back; don't let it start calling out to attacker-supplied endpoints).
+   - Report each OWASP hit under the **security** severity group in Output, named by category (e.g. "Broken access control:"), not just "security issue."
 
 ## Output
 
